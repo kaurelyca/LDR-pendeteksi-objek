@@ -412,7 +412,7 @@ function applyCam(){
 const ptrs=new Map();let moved=0,startXY=null,lastPinch=0,lastMid=null;
 cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,b:e.button});moved=0;startXY=[e.clientX,e.clientY];
  if(ptrs.size===2){const[a,b]=[...ptrs.values()];lastPinch=Math.hypot(a.x-b.x,a.y-b.y);lastMid=[(a.x+b.x)/2,(a.y+b.y)/2]}});
-cv.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p||xrActive)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
+cv.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
  if(ptrs.size===1){
   if(p.b===2||e.shiftKey)pan(dx,dy);else{goal.theta-=dx*.008;goal.phi=Math.max(.02,Math.min(Math.PI-.02,goal.phi-dy*.008));}
  }else if(ptrs.size===2){const[a,b]=[...ptrs.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);goal.dist=Math.max(40,Math.min(400,goal.dist*lastPinch/d));lastPinch=d;
@@ -447,7 +447,7 @@ function updateExplode(){explT+=((explode?1:0)-explT)*.12;
 const v3=new THREE.Vector3();
 function updateChips(){
  const below=camera.position.y<0;
- for(const k in comps){const e=chips[k];if(!chipsOn||below||xrActive){e.style.display='none';continue}
+ for(const k in comps){const e=chips[k];if(!chipsOn||below){e.style.display='none';continue}
   v3.copy(comps[k].lp);v3.y+=comps[k].group.position.y;model.localToWorld(v3);v3.project(camera);
   if(v3.z>1){e.style.display='none';continue}
   e.style.display='block';e.style.transform=`translate(${(v3.x*.5+.5)*innerWidth}px,${(-v3.y*.5+.5)*innerHeight}px) translate(-50%,-110%)`;}
@@ -470,11 +470,12 @@ $('bAR').onclick=toggleAR;
 /* ===== Loop ===== */
 function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
-function loop(t,frame){
- if(xrActive&&frame&&hitSrc&&!placed){const r=frame.getHitTestResults(hitSrc);if(r.length){const pose=r[0].getPose(refSpace);reticle.visible=true;reticle.matrix.fromArray(pose.transform.matrix)}else reticle.visible=false}
- if(!xrActive){animateCam();applyCam()}
- updateExplode();updateChips();
- renderer.render(scene,camera);
+function loop(){
+  animateCam();
+  applyCam();
+  updateExplode();
+  updateChips();
+  renderer.render(scene,camera);
 }
 renderer.setAnimationLoop(loop);
 window.__ar={st,goal,selectComp,selectNet,tween,comps};
