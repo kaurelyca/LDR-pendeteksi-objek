@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>WebAR PCB LDR Pendeteksi Barang</title>
+<meta name="claude:search" content="Penampil 3D dan AR interaktif untuk PCB rangkaian pendeteksi barang berbasis LDR. Ketuk komponen (LDR, IC, resistor, LED, terminal) untuk melihat nama dan fungsinya, lalu balik PCB untuk melihat jalur layout bawah dengan penanda positif dan negatif. Bisa mode kamera AR di laptop atau HP. Mirip viewer PCB 3D atau tutorial elektronika interaktif.">
+<style>
+:root{--bg:#0b1118;--panel:#121b26;--line:#243244;--tx:#e6edf5;--mut:#8fa3b8;--acc:#37d0c0;--pos:#ff5252;--neg:#4aa8ff;--sig:#ffc83d}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#000}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+body:not(.ar){background:radial-gradient(1200px 800px at 50% 35%,#1b2a3b,#0b1118)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="c" tabindex="0" aria-label="Model 3D PCB"></canvas>
+<div id="chips"></div>
+
+<style>
+#top{position:fixed;left:0;right:0;top:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;background:linear-gradient(#0b1118e6,#0b111800);pointer-events:none}
+#top>*{pointer-events:auto}
+#top h1{font-size:15px;margin:0 8px 0 0;font-weight:650;letter-spacing:.2px}
+#top h1 small{display:block;color:var(--mut);font-weight:400;font-size:11px}
+.btn{appearance:none;border:1px solid var(--line);background:#16212d;color:var(--tx);border-radius:10px;padding:8px 12px;font:inherit;font-size:13px;cursor:pointer;min-height:38px}
+.btn:hover{border-color:#3a5169}
+.btn.on{background:var(--acc);color:#04201d;border-color:var(--acc);font-weight:600}
+.grp{display:flex;gap:6px;flex-wrap:wrap}
+#legend{position:fixed;left:12px;top:92px;background:#121b26e0;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:12px;max-width:230px;backdrop-filter:blur(6px)}
+#legend b{display:block;margin-bottom:6px;font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+#legend div{display:flex;align-items:center;gap:8px;margin:3px 0}
+#legend i{width:22px;height:6px;border-radius:3px;display:inline-block;flex:none}
+#legend .hide-m{}
+#panel{position:fixed;right:12px;top:92px;width:340px;max-height:calc(100% - 110px);overflow:auto;background:#121b26f0;border:1px solid var(--line);border-radius:14px;padding:14px 16px;backdrop-filter:blur(8px)}
+#panel h2{margin:0 0 2px;font-size:17px}
+#panel .tag{display:inline-block;font-size:11px;color:#04201d;background:var(--acc);border-radius:20px;padding:1px 9px;margin-bottom:8px;font-weight:600}
+#panel .tag.pos{background:var(--pos);color:#fff}#panel .tag.neg{background:var(--neg);color:#04121f}#panel .tag.sig{background:var(--sig);color:#2a1d00}
+#panel h3{margin:10px 0 3px;font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--mut)}
+#panel p,#panel li{margin:0;color:#d5e0ec}
+#panel ul{margin:0;padding-left:18px}
+#panel .note{margin-top:10px;font-size:12px;color:var(--mut);border-top:1px solid var(--line);padding-top:8px}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#2b1b1b;border:1px solid #7a3b3b;color:#ffd6d6;padding:10px 14px;border-radius:12px;max-width:min(560px,92vw);display:none;font-size:13px;z-index:20}
+#hint{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);color:var(--mut);font-size:12px;background:#0b1118b0;padding:4px 10px;border-radius:20px;pointer-events:none;white-space:nowrap}
+.chip{position:fixed;left:0;top:0;transform:translate(-50%,-100%);background:#0b1118d9;border:1px solid var(--acc);color:#c9fff9;border-radius:16px;padding:2px 9px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;will-change:transform}
+.chip.sel{background:var(--acc);color:#04201d}
+@media (max-width:760px){
+ #panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:42%}
+ #legend{top:auto;bottom:calc(42% + 16px);left:8px;max-width:none;display:flex;gap:10px;flex-wrap:wrap;padding:6px 10px}
+ #legend b{display:none}#legend div{margin:0}
+ #hint{display:none}
+ #top h1 small{display:none}
+}
+</style>
+<div id="top">
+ <h1>PCB LDR Pendeteksi Barang<small>Ketuk komponen / jalur untuk penjelasan</small></h1>
+ <div class="grp">
+  <button class="btn" id="bTop">Atas</button>
+  <button class="btn" id="bBot">Bawah (jalur)</button>
+  <button class="btn" id="bX">Tembus PCB</button>
+  <button class="btn on" id="bLab">Label</button>
+  <button class="btn" id="bExp">Uraikan</button>
+ </div>
+ <div class="grp">
+  <button class="btn" id="bAR">Kamera AR</button>
+  <button class="btn" id="bXR" style="display:none">AR 3D (WebXR)</button>
+  <button class="btn" id="bReset">Reset</button>
+ </div>
+</div>
+<div id="legend">
+ <b>Polaritas jalur (tampak bawah)</b>
+ <div><i style="background:var(--pos)"></i>Positif (+) / VCC</div>
+ <div><i style="background:var(--neg)"></i>Negatif (−) / GND</div>
+ <div><i style="background:var(--sig)"></i>Sinyal (sensor, referensi, output)</div>
+</div>
+<div id="panel"></div>
+<div id="hint">Seret: putar · Cubit / scroll: zoom · Klik kanan / 2 jari: geser</div>
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ===== Data layout hasil pembacaan video (koordinat ternormalisasi tampak bawah, s=kiri→kanan, t=atas→bawah) ===== */
+const LAY = {"pads": {"T1": [0.1136, 0.3575], "T2": [0.209, 0.3565], "R1a": [0.3547, 0.262], "R1b": [0.5587, 0.2594], "R3a": [0.3618, 0.4834], "R3b": [0.5654, 0.4904], "R4a": [0.3575, 0.6818], "R4b": [0.5583, 0.6795], "R2a": [0.3551, 0.8305], "R2b": [0.5556, 0.8339], "A1": [0.7139, 0.2947], "A2": [0.7155, 0.3622], "A3": [0.717, 0.4274], "A4": [0.7144, 0.4907], "B1": [0.8702, 0.3004], "B2": [0.8669, 0.3656], "B3": [0.8764, 0.4267], "B4": [0.8712, 0.4921], "LDRL": [0.0698, 0.6454], "LDRR": [0.1384, 0.642], "LEDL": [0.7984, 0.7411], "LEDR": [0.8476, 0.7381]}, "nets": {"VCC": [[[0.1136, 0.3575], [0.0563, 0.4412], [0.0599, 0.6419], [0.0698, 0.6454]], [[0.0698, 0.6454], [0.1154, 0.7635], [0.231, 0.7693], [0.3168, 0.7998], [0.3551, 0.8305]], [[0.3551, 0.8305], [0.4493, 0.9451], [0.8346, 0.9493], [0.9027, 0.854], [0.9025, 0.3751], [0.8702, 0.3004]]], "GND": [[[0.209, 0.3565], [0.2882, 0.2585], [0.3547, 0.262]], [[0.3547, 0.262], [0.4173, 0.3349], [0.6062, 0.3188], [0.6413, 0.2898], [0.7139, 0.2947]], [[0.4951, 0.3536], [0.5395, 0.4208], [0.5654, 0.4904]]], "SENS": [[[0.1384, 0.642], [0.1737, 0.5739], [0.1524, 0.2644], [0.2426, 0.1353], [0.737, 0.1272], [0.8018, 0.2035], [0.8476, 0.3178], [0.8669, 0.3656]], [[0.5587, 0.2594], [0.5487, 0.1507]]], "REF": [[[0.3618, 0.4834], [0.43, 0.4906], [0.5051, 0.5728], [0.7022, 0.5917], [0.8764, 0.4267]], [[0.5051, 0.5728], [0.5583, 0.6795]]], "OUT": [[[0.3575, 0.6818], [0.4024, 0.7486], [0.7984, 0.7411]], [[0.8712, 0.4921], [0.7996, 0.5892], [0.7984, 0.7411]]], "LEDA": [[[0.5556, 0.8339], [0.6133, 0.8681], [0.8044, 0.8702], [0.8606, 0.8081], [0.8476, 0.7381]]]}};
+
+/* ===== Konten penjelasan ===== */
+const NET = {
+ VCC:{name:'Jalur Positif (+) / VCC',pol:'pos',color:'#ff5252',
+  desc:'Jalur suplai positif. Dari kutub + terminal power menuju satu kaki LDR, satu kaki R2 dan pin VCC IC U1.',
+  join:['Terminal + (T1)','Kaki LDR1 sisi suplai','R2 (sisi suplai)','Pin VCC U1'],
+  note:'Sambungkan kabel merah baterai/adaptor ke terminal ini. Polaritas terbalik bisa merusak IC dan LED.'},
+ GND:{name:'Jalur Negatif (−) / GND',pol:'neg',color:'#4aa8ff',
+  desc:'Jalur ground (0 V) sebagai referensi semua tegangan di rangkaian.',
+  join:['Terminal − (T2)','R1 (sisi bawah pembagi)','R3 (sisi bawah)','Pin GND U1'],
+  note:'Dalam rangkaian ini GND dipakai bersama oleh pembagi tegangan sensor dan pembagi referensi.'},
+ SENS:{name:'Jalur Sinyal Sensor',pol:'sig',color:'#ffc83d',
+  desc:'Titik tengah pembagi tegangan LDR1 dan R1. Tegangannya naik/turun mengikuti cahaya yang diterima LDR, lalu masuk ke input IC U1.',
+  join:['LDR1 (kaki sinyal)','R1','Input sensor U1'],
+  note:'Saat berkas cahaya terhalang barang, tegangan di jalur ini berubah dan IC mengubah statusnya.'},
+ REF:{name:'Jalur Tegangan Referensi',pol:'sig',color:'#ffc83d',
+  desc:'Tegangan pembanding (ambang batas) dari R3 dan R4 menuju input referensi IC U1.',
+  join:['R3','R4','Input referensi U1'],
+  note:'Nilai R3/R4 menentukan seberapa gelap/terang sebelum output berubah.'},
+ OUT:{name:'Jalur Output IC → LED',pol:'sig',color:'#ffc83d',
+  desc:'Output U1 yang menyambung ke kaki katoda (−) LED D1, serta ke R4 sebagai umpan balik.',
+  join:['Pin output U1','R4','Katoda (−) D1'],
+  note:'LED menyala ketika output IC menarik jalur ini ke arah negatif.'},
+ LEDA:{name:'Jalur LED Anoda (+)',pol:'pos',color:'#ff7a52',
+  desc:'Dari R2 menuju kaki anoda (+) LED D1. R2 membatasi arus agar LED tidak rusak.',
+  join:['R2','Anoda (+) D1'],
+  note:'Kaki anoda adalah kaki yang bertanda “+” pada silkscreen D1.'}
+};
+const INFO = {
+ J1:{name:'Terminal Block (konektor catu daya)',tag:'Input daya',
+  fn:'Tempat masuk tegangan suplai (misal baterai atau adaptor DC) ke rangkaian.',
+  pts:['Pin + → jalur merah (VCC)','Pin − → jalur biru (GND)','Ketuk jalur di tampak bawah untuk melihat ke mana tegangan mengalir'],
+  note:'Label komponen ini terpotong di video, jadi disebut “Terminal Block”.'},
+ LDR1:{name:'LDR1 — Light Dependent Resistor',tag:'Sensor cahaya',
+  fn:'Resistor yang nilainya berubah mengikuti cahaya. Terang → hambatan kecil, gelap → hambatan besar. Ini “mata” pendeteksi barang: ketika berkas cahaya terhalang barang, hambatannya berubah.',
+  pts:['Tidak berpolaritas (kaki boleh tertukar)','Bersama R1 membentuk pembagi tegangan','Hasil pembagian dikirim ke input sensor U1']},
+ U1:{name:'U1 — IC 8 pin (DIP-8)',tag:'Pengolah / pembanding',
+  fn:'Otak rangkaian. Membandingkan tegangan dari sensor LDR dengan tegangan referensi (R3/R4), lalu mengubah output untuk menyalakan atau mematikan LED indikator.',
+  pts:['Pin VCC → jalur positif','Pin GND → jalur negatif','Input sensor ← LDR/R1','Input referensi ← R3/R4','Output → LED D1','Tanda titik/takik menunjukkan pin 1'],
+  note:'Tipe IC tidak terbaca di video (umumnya komparator seperti LM358/LM393 atau timer NE555). Cocokkan nomor pin dengan datasheet IC yang kamu pakai.'},
+ R1:{name:'R1 — Resistor',tag:'Pembagi tegangan',
+  fn:'Pasangan LDR dalam pembagi tegangan. Ujungnya ke GND, titik tengah (dengan LDR) menjadi sinyal sensor.',
+  pts:['Tidak berpolaritas','Nilai tidak terbaca di video; isi sesuai pita warna / skematik']},
+ R2:{name:'R2 — Resistor',tag:'Pembatas arus LED',
+  fn:'Membatasi arus yang mengalir ke LED D1 dari jalur positif supaya LED tidak terbakar.',
+  pts:['Satu kaki ke VCC, satu kaki ke anoda D1','Tidak berpolaritas','Nilai umum untuk LED: 220 Ω – 1 kΩ (cek skematik)']},
+ R3:{name:'R3 — Resistor',tag:'Penentu referensi',
+  fn:'Membentuk tegangan referensi (ambang batas) bersama R4 untuk input pembanding U1. Ujung satunya ke GND.',
+  pts:['Tidak berpolaritas','Mengatur kepekaan terang/gelap']},
+ R4:{name:'R4 — Resistor',tag:'Referensi / umpan balik',
+  fn:'Menghubungkan titik referensi dengan jalur output sehingga membentuk ambang yang stabil (histeresis) dan mencegah LED berkedip di batas terang-gelap.',
+  pts:['Tidak berpolaritas','Bersama R3 menentukan titik pindah (threshold)']},
+ D1:{name:'D1 — LED Indikator',tag:'Indikator output',
+  fn:'Menyala sebagai tanda status deteksi (cahaya terhalang atau tidak). Arus hanya mengalir satu arah.',
+  pts:['Anoda (+): sisi bertanda “+” di silkscreen, ke R2','Katoda (−): sisi satunya, ke output U1','Pasang terbalik = LED tidak menyala']}
+};
+const NETNAME={VCC:'Positif (+)',GND:'Negatif (−)',SENS:'Sinyal',REF:'Sinyal',OUT:'Sinyal',LEDA:'Positif (+)'};
+
+/* ===== Konstanta papan ===== */
+const W=64,D=50,T=1.6;
+const X=s=>(0.5-s)*W, Z=t=>(t-0.5)*D;
+const pad=k=>({x:X(LAY.pads[k][0]),z:Z(LAY.pads[k][1])});
+const PADNET={}; for(const [n,paths] of Object.entries(LAY.nets)) paths.forEach(p=>{}); // diisi di bawah
+const padNetMap={T1:'VCC',LDRL:'VCC',R2a:'VCC',B1:'VCC',T2:'GND',R1a:'GND',A1:'GND',R3b:'GND',
+ LDRR:'SENS',R1b:'SENS',B2:'SENS',R3a:'REF',R4b:'REF',B3:'REF',R4a:'OUT',B4:'OUT',LEDL:'OUT',R2b:'LEDA',LEDR:'LEDA'};
+const NETCOL={VCC:'#ff4d4d',GND:'#4aa8ff',SENS:'#ffc83d',REF:'#ffc83d',OUT:'#ffc83d',LEDA:'#ff8a4d'};
+
+/* ===== Tekstur ===== */
+const TW=1024, TH=Math.round(1024*D/W);
+function mkCanvas(){const c=document.createElement('canvas');c.width=TW;c.height=TH;return c}
+const topC=mkCanvas(), botC=mkCanvas();
+const topTex=new THREE.CanvasTexture(topC), botTex=new THREE.CanvasTexture(botC);
+topTex.anisotropy=botTex.anisotropy=8;
+const mm=TW/W;
+const sx=s=>s*TW, sy=t=>t*TH;            // tekstur bawah (s,t)
+const tx=x=>(x/W+.5)*TW, ty=z=>(z/D+.5)*TH; // tekstur atas (x,z)
+
+function drawTop(){
+ const g=topC.getContext('2d');
+ g.fillStyle='#0f6a30';g.fillRect(0,0,TW,TH);
+ const gr=g.createLinearGradient(0,0,TW,TH);gr.addColorStop(0,'#1a8a41');gr.addColorStop(1,'#0b5426');g.fillStyle=gr;g.fillRect(0,0,TW,TH);
+ g.strokeStyle='#e8d44a';g.lineWidth=3;g.fillStyle='#e8d44a';g.font='bold 30px system-ui';g.textAlign='center';g.textBaseline='middle';
+ // pad atas
+ for(const k in LAY.pads){const p=pad(k);const x=tx(p.x),y=ty(p.z);
+  g.fillStyle='#b9bfb4';g.beginPath();g.arc(x,y,1.9*mm,0,7);g.fill();
+  g.fillStyle='#0a2a14';g.beginPath();g.arc(x,y,.6*mm,0,7);g.fill();}
+ g.fillStyle='#e8d44a';
+ // outline & label
+ const outlineRect=(cx,cz,w,d)=>{g.strokeRect(tx(cx)-w*mm/2,ty(cz)-d*mm/2,w*mm,d*mm)};
+ const label=(t,x,z)=>{g.fillStyle='#f2e45a';g.fillText(t,tx(x),ty(z))};
+ const a=pad('A1'),a4=pad('A4'),b1=pad('B1');
+ const icx=(a.x+b1.x)/2, icz=(a.z+a4.z)/2;
+ outlineRect(icx,icz,(a.x-b1.x)+6,(a4.z-a.z)+6);label('U1',icx,icz-8.5);
+ for(const r of [['R1','R1a','R1b'],['R3','R3a','R3b'],['R4','R4a','R4b'],['R2','R2a','R2b']]){
+  const p=pad(r[1]),q=pad(r[2]);const cx=(p.x+q.x)/2,cz=(p.z+q.z)/2;
+  outlineRect(cx,cz,8.2,3.4);label(r[0],cx,cz+(r[0]==='R2'?3.6:-3.6));}
+ const l1=pad('LEDL'),l2=pad('LEDR');const lx=(l1.x+l2.x)/2,lz=(l1.z+l2.z)/2;
+ g.beginPath();g.arc(tx(lx),ty(lz),4.2*mm,0,7);g.stroke();label('D1',lx+1,lz-6);
+ g.font='bold 40px system-ui';label('+',lx-6.2,lz-4);g.font='bold 30px system-ui';
+ const q1=pad('LDRL'),q2=pad('LDRR');const qx=(q1.x+q2.x)/2,qz=(q1.z+q2.z)/2;
+ g.beginPath();g.arc(tx(qx),ty(qz),5.4*mm,0,7);g.stroke();label('LDR1',qx,qz-7.2);
+ const t1=pad('T1'),t2=pad('T2');const jx=(t1.x+t2.x)/2,jz=(t1.z+t2.z)/2;
+ outlineRect(jx,jz,16,14);
+ g.font='bold 26px system-ui';label('+',t1.x,t1.z+5.2);label('−',t2.x,t2.z+5.2);
+ g.font='600 22px system-ui';g.fillStyle='#d6ead9';g.fillText('PCB LDR Pendeteksi Barang',tx(0),ty(D/2-2.2));
+ topTex.needsUpdate=true;
+}
+
+let hiNet=null, showLabelsBottom=true;
+function drawBottom(){
+ const g=botC.getContext('2d');g.clearRect(0,0,TW,TH);
+ const P=(pt)=>[sx(pt[0]),sy(pt[1])];
+ const tw=1.9*mm;
+ g.lineCap='round';g.lineJoin='round';
+ for(const [n,paths] of Object.entries(LAY.nets)){
+  const dim=hiNet&&hiNet!==n;
+  g.globalAlpha=dim?.28:1;
+  // halo
+  g.strokeStyle='#07210f';g.lineWidth=tw+8;
+  paths.forEach(pl=>{g.beginPath();pl.forEach((pt,i)=>{const[p,q]=P(pt);i?g.lineTo(p,q):g.moveTo(p,q)});g.stroke()});
+  g.strokeStyle=NETCOL[n];g.lineWidth=tw;
+  paths.forEach(pl=>{g.beginPath();pl.forEach((pt,i)=>{const[p,q]=P(pt);i?g.lineTo(p,q):g.moveTo(p,q)});g.stroke()});
+  // tanda polaritas
+  const sign=(n==='VCC'||n==='LEDA')?'+':(n==='GND'?'−':'');
+  if(sign){
+   paths.forEach(pl=>{
+    let best=0,bi=0;for(let i=1;i<pl.length;i++){const d=Math.hypot((pl[i][0]-pl[i-1][0])*TW,(pl[i][1]-pl[i-1][1])*TH);if(d>best){best=d;bi=i}}
+    if(best<120)return;
+    const cx=(pl[bi][0]+pl[bi-1][0])/2*TW, cy=(pl[bi][1]+pl[bi-1][1])/2*TH;
+    g.fillStyle='#0a1218';g.beginPath();g.arc(cx,cy,17,0,7);g.fill();
+    g.fillStyle='#fff';g.font='bold 26px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(sign,cx,cy+1);
+   });
+  }
+ }
+ g.globalAlpha=1;
+ // pad
+ for(const k in LAY.pads){
+  const [s,t]=LAY.pads[k];const n=padNetMap[k];const dim=hiNet&&hiNet!==n;
+  g.globalAlpha=dim?.3:1;
+  g.fillStyle=n?NETCOL[n]:'#9aa59a';g.beginPath();g.arc(sx(s),sy(t),1.75*mm,0,7);g.fill();
+  g.strokeStyle='#07210f';g.lineWidth=4;g.stroke();
+  g.fillStyle='#0a1a10';g.beginPath();g.arc(sx(s),sy(t),.55*mm,0,7);g.fill();
+ }
+ g.globalAlpha=1;
+ // label (tampak bawah = tidak cermin)
+ if(showLabelsBottom){
+  const tag=(txt,s,t,dx=0,dy=0,col='#fff')=>{
+   g.font='600 24px system-ui';const w=g.measureText(txt).width+14;const x=sx(s)+dx,y=sy(t)+dy;
+   g.fillStyle='#08121be0';g.beginPath();g.roundRect?g.roundRect(x-w/2,y-16,w,32,9):g.rect(x-w/2,y-16,w,32);g.fill();
+   g.fillStyle=col;g.textAlign='center';g.textBaseline='middle';g.fillText(txt,x,y+1);};
+  const mid=(a,b)=>[(LAY.pads[a][0]+LAY.pads[b][0])/2,(LAY.pads[a][1]+LAY.pads[b][1])/2];
+  [['R1','R1a','R1b'],['R3','R3a','R3b'],['R4','R4a','R4b'],['R2','R2a','R2b']].forEach(r=>{const m=mid(r[1],r[2]);tag(r[0],m[0],m[1],0,-34)});
+  let m=mid('A1','B4');tag('U1',m[0],m[1],0,0);
+  m=mid('LDRL','LDRR');tag('LDR1',m[0],m[1],0,-40);
+  m=mid('T1','T2');tag('Terminal',m[0],m[1],0,-42);
+  tag('+ VCC',LAY.pads.T1[0],LAY.pads.T1[1],0,44,'#ff8f8f');
+  tag('− GND',LAY.pads.T2[0],LAY.pads.T2[1],0,44,'#8fc6ff');
+  tag('D1 +',LAY.pads.LEDR[0],LAY.pads.LEDR[1],18,44,'#ff8f8f');
+  tag('D1 −',LAY.pads.LEDL[0],LAY.pads.LEDL[1],-18,44,'#8fc6ff');
+ }
+ botTex.needsUpdate=true;
+}
+
+/* ===== Scene ===== */
+const cv=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true,preserveDrawingBuffer:false});
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+renderer.outputEncoding=THREE.sRGBEncoding;
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(38,1,1,2000);
+scene.add(new THREE.HemisphereLight(0xffffff,0x334455,.85));
+const dl=new THREE.DirectionalLight(0xffffff,.9);dl.position.set(40,90,60);scene.add(dl);
+const dl2=new THREE.DirectionalLight(0xffffff,.45);dl2.position.set(-50,-80,-30);scene.add(dl2);
+const root=new THREE.Group();scene.add(root);
+const model=new THREE.Group();root.add(model);
+
+topTex.encoding=botTex.encoding=THREE.sRGBEncoding;
+drawTop();drawBottom();
+
+const edge=new THREE.MeshStandardMaterial({color:0x0b5a2a,roughness:.7,transparent:true});
+const topM=new THREE.MeshStandardMaterial({map:topTex,roughness:.65,transparent:true});
+const botBase=new THREE.MeshStandardMaterial({color:0x0b5a2a,roughness:.7,transparent:true});
+const boardMats=[edge,edge,topM,botBase,edge,edge];
+const board=new THREE.Mesh(new THREE.BoxGeometry(W,T,D),boardMats);board.position.y=-T/2;model.add(board);
+const botGeo=new THREE.PlaneGeometry(W,D);botGeo.rotateX(Math.PI/2);
+const botPlane=new THREE.Mesh(botGeo,new THREE.MeshBasicMaterial({map:botTex,transparent:true,side:THREE.DoubleSide,depthWrite:false}));
+botPlane.rotation.y=Math.PI;botPlane.position.y=-T-0.02;model.add(botPlane);
+
+/* ===== Komponen ===== */
+const comps={}; // key -> {group, labelPos}
+const std=(c,r=.5,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+const metal=std(0xc8ccd2,.35,.8);
+function wire(x,z,y1,y2,r=.3){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,Math.abs(y2-y1),10),metal);m.position.set(x,(y1+y2)/2,z);return m}
+function reg(key,g,lp,proxy){g.userData.key=key;if(proxy){const p=new THREE.Mesh(new THREE.BoxGeometry(...proxy),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));p.position.y=proxy[1]/2;g.add(p)}
+ model.add(g);comps[key]={group:g,lp:lp};}
+
+function resistor(key,a,b){
+ const p=pad(a),q=pad(b);const cx=(p.x+q.x)/2,cz=(p.z+q.z)/2,L=Math.hypot(q.x-p.x,q.z-p.z);
+ const g=new THREE.Group();g.position.set(cx,0,cz);g.rotation.y=-Math.atan2(q.z-p.z,q.x-p.x);
+ const body=new THREE.Mesh(new THREE.CylinderGeometry(1.35,1.35,6.6,20),std(0xc9a46b,.6));body.rotation.z=Math.PI/2;body.position.y=1.8;g.add(body);
+ const end=new THREE.CylinderGeometry(1.5,1.5,.9,20);
+ [-3.1,3.1].forEach(x=>{const e=new THREE.Mesh(end,std(0xb08a55,.6));e.rotation.z=Math.PI/2;e.position.set(x,1.8,0);g.add(e)});
+ [[-1.9,0x5a2a10],[-.6,0x111111],[.7,0xc4201a],[2.1,0xd4af37]].forEach(([x,c])=>{const bd=new THREE.Mesh(new THREE.CylinderGeometry(1.4,1.4,.55,20),std(c,.5));bd.rotation.z=Math.PI/2;bd.position.set(x,1.8,0);g.add(bd)});
+ const lead=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,L,8),metal);lead.rotation.z=Math.PI/2;lead.position.y=1.8;g.add(lead);
+ [-L/2,L/2].forEach(x=>{const v=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,1.8+T+1.2,8),metal);v.position.set(x,(1.8-T-1.2)/2,0);g.add(v)});
+ reg(key,g,new THREE.Vector3(cx,4.6,cz),[L+2,4,4]);
+}
+resistor('R1','R1a','R1b');resistor('R3','R3a','R3b');resistor('R4','R4a','R4b');resistor('R2','R2a','R2b');
+
+// IC DIP-8
+(function(){
+ const A=['A1','A2','A3','A4'].map(pad),B=['B1','B2','B3','B4'].map(pad);
+ const cx=(A[0].x+B[0].x)/2,cz=(A[0].z+A[3].z)/2;const g=new THREE.Group();g.position.set(cx,0,cz);
+ const body=new THREE.Mesh(new THREE.BoxGeometry(6.4,3.4,11.4),std(0x24262a,.55));body.position.y=2.6;g.add(body);
+ const dot=new THREE.Mesh(new THREE.CylinderGeometry(.7,.7,.1,16),std(0xeeeeee,.5));dot.position.set(B[0].x-cx+1.8,4.35,B[0].z-cz-1.8);g.add(dot);
+ const notch=new THREE.Mesh(new THREE.CylinderGeometry(1.2,1.2,.15,20,1,false,0,Math.PI),std(0x101114,.6));notch.rotation.x=Math.PI/2;notch.position.set(0,4.3,-5.7);notch.rotation.z=0;g.add(notch);
+ [...A,...B].forEach(p=>{const side=p.x<cx?-1:1;
+  const leg=new THREE.Mesh(new THREE.BoxGeometry(1.9,.5,.9),metal);leg.position.set(side*4.1,1.9,p.z-cz);g.add(leg);
+  const v=wire(p.x-cx,p.z-cz,1.9,-T-1.2,.28);g.add(v);});
+ reg('U1',g,new THREE.Vector3(cx,6.4,cz),[8,6,12]);
+})();
+
+// LED
+(function(){
+ const a=pad('LEDR'),k=pad('LEDL');const cx=(a.x+k.x)/2,cz=(a.z+k.z)/2;const g=new THREE.Group();g.position.set(cx,0,cz);
+ const mat=new THREE.MeshStandardMaterial({color:0x1b3be0,roughness:.2,metalness:.1,transparent:true,opacity:.92});
+ const cyl=new THREE.Mesh(new THREE.CylinderGeometry(3,3,5.5,28),mat);cyl.position.y=3.6;g.add(cyl);
+ const dome=new THREE.Mesh(new THREE.SphereGeometry(3,28,16,0,Math.PI*2,0,Math.PI/2),mat);dome.position.y=6.35;g.add(dome);
+ const rim=new THREE.Mesh(new THREE.CylinderGeometry(3.5,3.5,.8,28),mat);rim.position.y=1.0;g.add(rim);
+ g.add(wire(a.x-cx,a.z-cz,1,-T-2.2,.3));g.add(wire(k.x-cx,k.z-cz,1,-T-1.2,.3));
+ reg('D1',g,new THREE.Vector3(cx,11.5,cz),[7.5,12,7.5]);
+})();
+
+// LDR
+(function(){
+ const a=pad('LDRL'),b=pad('LDRR');const cx=(a.x+b.x)/2,cz=(a.z+b.z)/2;const g=new THREE.Group();g.position.set(cx,0,cz);
+ const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='#0f1d6e';x.fillRect(0,0,256,256);
+ x.strokeStyle='#d9b45a';x.lineWidth=14;x.beginPath();for(let i=0;i<7;i++){const y=40+i*29;x.moveTo(40,y);x.lineTo(216,y);if(i<6)x.lineTo(216,y+29)}x.stroke();
+ x.beginPath();x.arc(128,128,124,0,7);x.strokeStyle='#0f1d6e';x.lineWidth=16;x.stroke();
+ const ct=new THREE.CanvasTexture(c);ct.encoding=THREE.sRGBEncoding;
+ const side=std(0x121f7a,.45);
+ const cyl=new THREE.Mesh(new THREE.CylinderGeometry(5,5,3.6,40),[side,new THREE.MeshStandardMaterial({map:ct,roughness:.4}),side]);cyl.position.y=3.4;g.add(cyl);
+ g.add(wire(a.x-cx,a.z-cz,1.6,-T-1.2,.3));g.add(wire(b.x-cx,b.z-cz,1.6,-T-1.2,.3));
+ reg('LDR1',g,new THREE.Vector3(cx,7.4,cz),[11,5,11]);
+})();
+
+// Terminal block
+(function(){
+ const a=pad('T1'),b=pad('T2');const cx=(a.x+b.x)/2,cz=(a.z+b.z)/2;const g=new THREE.Group();g.position.set(cx,0,cz);
+ const body=new THREE.Mesh(new THREE.BoxGeometry(15,11,12.5),std(0x1fa653,.5));body.position.y=5.5;g.add(body);
+ const slot=new THREE.Mesh(new THREE.BoxGeometry(.4,6,10),std(0x0a0a0a,.9));slot.position.set(7.55,4.5,0);g.add(slot);
+ [a,b].forEach(p=>{const sc=new THREE.Mesh(new THREE.CylinderGeometry(2.1,2.1,.6,24),metal);sc.position.set(p.x-cx,11.2,p.z-cz);g.add(sc);
+  const sl=new THREE.Mesh(new THREE.BoxGeometry(3.6,.3,.7),std(0x333,.6));sl.position.set(p.x-cx,11.55,p.z-cz);g.add(sl);
+  g.add(wire(p.x-cx,p.z-cz,0,-T-1.4,.45));});
+ reg('J1',g,new THREE.Vector3(cx,14,cz),[16,12,13]);
+})();
+
+/* ===== Label chip ===== */
+const chipsEl=document.getElementById('chips');
+const SHORT={J1:'Terminal',LDR1:'LDR1',U1:'U1 (IC)',R1:'R1',R2:'R2',R3:'R3',R4:'R4',D1:'D1 (LED)'};
+const chips={};
+for(const k in comps){const e=document.createElement('div');e.className='chip';e.textContent=SHORT[k];e.addEventListener('click',ev=>{ev.stopPropagation();selectComp(k)});chipsEl.appendChild(e);chips[k]=e}
+let chipsOn=true;
+
+/* ===== Seleksi & panel ===== */
+const panel=document.getElementById('panel');
+let selKey=null;
+const origEm=new Map();
+function setEmissive(g,on){g.traverse(o=>{if(o.isMesh&&o.material&&o.material.emissive&&o.material.opacity!==0){
+ if(on){if(!origEm.has(o))origEm.set(o,o.material.emissive.getHex());o.material.emissive.setHex(0x1b8f86)}else if(origEm.has(o)){o.material.emissive.setHex(origEm.get(o))}}})}
+function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+function showHome(){
+ panel.innerHTML=`<h2>Penjelasan rangkaian</h2><span class="tag">Mulai di sini</span>
+ <p>Ketuk salah satu komponen (atau chip namanya) untuk melihat nama dan fungsinya.</p>
+ <h3>Lihat jalur layout</h3>
+ <ul><li>Tekan <b>Bawah (jalur)</b> untuk membalik PCB dan melihat jalur tembaga.</li>
+ <li>Ketuk satu jalur untuk melihat polaritas dan sambungannya.</li>
+ <li><b>Tembus PCB</b> menampilkan jalur dari atas.</li></ul>
+ <h3>Ringkasan cara kerja</h3>
+ <p>LDR1 dan R1 membentuk pembagi tegangan. Tegangannya dibandingkan oleh U1 dengan referensi dari R3/R4. Hasilnya menyalakan LED D1 melalui R2 sebagai indikator deteksi barang.</p>
+ <div class="note">Jalur bawah dibaca dari tampilan video PCB, jadi bersifat estimasi. Cocokkan dengan file PCB/skematik aslimu sebelum membuat papan.</div>`;
+}
+function selectComp(k){
+ clearSel();selKey=k;hiNet=null;drawBottom();setEmissive(comps[k].group,true);chips[k].classList.add('sel');
+ const i=INFO[k];
+ panel.innerHTML=`<h2>${esc(i.name)}</h2><span class="tag">${esc(i.tag)}</span>
+ <h3>Fungsi</h3><p>${esc(i.fn)}</p><h3>Detail</h3><ul>${i.pts.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>${i.note?`<div class="note">${esc(i.note)}</div>`:''}`;
+}
+function selectNet(n){
+ clearSel();hiNet=n;drawBottom();const i=NET[n];
+ panel.innerHTML=`<h2>${esc(i.name)}</h2><span class="tag ${i.pol}">${i.pol==='pos'?'Positif (+)':i.pol==='neg'?'Negatif (−)':'Sinyal'}</span>
+ <h3>Fungsi jalur</h3><p>${esc(i.desc)}</p><h3>Menghubungkan</h3><ul>${i.join.map(p=>`<li>${esc(p)}</li>`).join('')}</ul><div class="note">${esc(i.note)}</div>`;
+}
+function clearSel(){if(selKey){setEmissive(comps[selKey].group,false);chips[selKey].classList.remove('sel');selKey=null}}
+function clearAll(){clearSel();if(hiNet){hiNet=null;drawBottom()}showHome()}
+showHome();
+
+/* ===== Picking ===== */
+const ray=new THREE.Raycaster();const ndc=new THREE.Vector2();
+function netAtUV(u,v){
+ const px=u*TW,py=(1-v)*TH;let best=null,bd=1e9;
+ for(const [n,paths] of Object.entries(LAY.nets))paths.forEach(pl=>{for(let i=1;i<pl.length;i++){
+  const ax=pl[i-1][0]*TW,ay=pl[i-1][1]*TH,bx=pl[i][0]*TW,by=pl[i][1]*TH;const dx=bx-ax,dy=by-ay;const l2=dx*dx+dy*dy||1;
+  let t=((px-ax)*dx+(py-ay)*dy)/l2;t=Math.max(0,Math.min(1,t));const d=Math.hypot(px-(ax+t*dx),py-(ay+t*dy));if(d<bd){bd=d;best=n}}});
+ if(bd<34)return best;
+ for(const k in LAY.pads){const d=Math.hypot(px-LAY.pads[k][0]*TW,py-LAY.pads[k][1]*TH);if(d<40&&padNetMap[k])return padNetMap[k]}
+ return null;
+}
+function pickRay(r){
+ const hits=ray.intersectObjects(Object.values(comps).map(c=>c.group),true);
+ const bottomOk=camera.position.y<0||xray;
+ let bp=null;if(bottomOk){const h=ray.intersectObject(botPlane);if(h.length)bp=h[0]}
+ if(hits.length&&(!bp||hits[0].distance<bp.distance)){let o=hits[0].object;while(o&&!o.userData.key)o=o.parent;if(o){selectComp(o.userData.key);return}}
+ if(bp){const n=netAtUV(bp.uv.x,bp.uv.y);if(n){selectNet(n);return}}
+ clearAll();
+}
+function pickAt(cx,cy){const r=cv.getBoundingClientRect();ndc.set((cx-r.left)/r.width*2-1,-((cy-r.top)/r.height)*2+1);ray.setFromCamera(ndc,camera);pickRay()}
+
+/* ===== Kontrol orbit (mouse, sentuh, scroll) ===== */
+const st={theta:.45,phi:.95,dist:150,tx:0,ty:0,tz:0};
+const goal={...st};
+const DEF={theta:.45,phi:.95,dist:150,tx:0,ty:0,tz:0};
+function applyCam(){
+ const sp=Math.sin(st.phi),cp=Math.cos(st.phi);
+ camera.position.set(st.tx+st.dist*sp*Math.sin(st.theta),st.ty+st.dist*cp,st.tz+st.dist*sp*Math.cos(st.theta));
+ camera.up.set(0,1,0);camera.lookAt(st.tx,st.ty,st.tz);
+}
+const ptrs=new Map();let moved=0,startXY=null,lastPinch=0,lastMid=null;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,b:e.button});moved=0;startXY=[e.clientX,e.clientY];
+ if(ptrs.size===2){const[a,b]=[...ptrs.values()];lastPinch=Math.hypot(a.x-b.x,a.y-b.y);lastMid=[(a.x+b.x)/2,(a.y+b.y)/2]}});
+cv.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p||xrActive)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
+ if(ptrs.size===1){
+  if(p.b===2||e.shiftKey)pan(dx,dy);else{goal.theta-=dx*.008;goal.phi=Math.max(.02,Math.min(Math.PI-.02,goal.phi-dy*.008));}
+ }else if(ptrs.size===2){const[a,b]=[...ptrs.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);goal.dist=Math.max(40,Math.min(400,goal.dist*lastPinch/d));lastPinch=d;
+  const m=[(a.x+b.x)/2,(a.y+b.y)/2];pan(m[0]-lastMid[0],m[1]-lastMid[1]);lastMid=m}
+ syncNow();});
+function pan(dx,dy){const k=st.dist*.0016;const r=new THREE.Vector3().setFromMatrixColumn(camera.matrix,0),u=new THREE.Vector3().setFromMatrixColumn(camera.matrix,1);
+ goal.tx-=r.x*dx*k;goal.ty-=r.y*dx*k;goal.tz-=r.z*dx*k;goal.tx+=u.x*dy*k;goal.ty+=u.y*dy*k;goal.tz+=u.z*dy*k}
+function syncNow(){Object.assign(st,goal)}
+const endp=e=>{const was=ptrs.has(e.pointerId);ptrs.delete(e.pointerId);if(was&&ptrs.size===0&&moved<6&&e.type==='pointerup')pickAt(e.clientX,e.clientY)};
+cv.addEventListener('pointerup',endp);cv.addEventListener('pointercancel',endp);
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('wheel',e=>{e.preventDefault();goal.dist=Math.max(40,Math.min(400,goal.dist*Math.exp(e.deltaY*.0012)))},{passive:false});
+function tween(to){Object.assign(goal,to)}
+function animateCam(){for(const k of ['theta','phi','dist','tx','ty','tz']){st[k]+=(goal[k]-st[k])*.16}}
+
+/* ===== Tombol ===== */
+const $=id=>document.getElementById(id);
+let xray=false,explode=false;
+function setBtn(id,on){$(id).classList.toggle('on',on)}
+$('bTop').onclick=()=>{tween({theta:0,phi:.02,dist:Math.max(goal.dist,110)});};
+$('bBot').onclick=()=>{tween({theta:Math.PI,phi:Math.PI-.02,dist:Math.max(goal.dist,110),tx:0,ty:0,tz:0});};
+$('bX').onclick=()=>{xray=!xray;setBtn('bX',xray);boardMats.forEach(m=>{m.opacity=xray?.22:1;m.depthWrite=!xray});botPlane.material.depthTest=!xray;};
+$('bLab').onclick=()=>{chipsOn=!chipsOn;setBtn('bLab',chipsOn);showLabelsBottom=chipsOn;drawBottom()};
+$('bExp').onclick=()=>{explode=!explode;setBtn('bExp',explode);};
+$('bReset').onclick=()=>{Object.assign(goal,DEF);clearAll();if(xray)$('bX').click();if(explode)$('bExp').click();};
+let explT=0;
+function updateExplode(){explT+=((explode?1:0)-explT)*.12;
+ for(const k in comps){comps[k].group.position.y=explT*(k==='U1'||k==='J1'?26:18)}
+ board.position.y=-T/2;}
+
+/* ===== Chip proyeksi ===== */
+const v3=new THREE.Vector3();
+function updateChips(){
+ const below=camera.position.y<0;
+ for(const k in comps){const e=chips[k];if(!chipsOn||below||xrActive){e.style.display='none';continue}
+  v3.copy(comps[k].lp);v3.y+=comps[k].group.position.y;model.localToWorld(v3);v3.project(camera);
+  if(v3.z>1){e.style.display='none';continue}
+  e.style.display='block';e.style.transform=`translate(${(v3.x*.5+.5)*innerWidth}px,${(-v3.y*.5+.5)*innerHeight}px) translate(-50%,-110%)`;}
+}
+
+/* ===== Kamera AR (overlay, tanpa marker) ===== */
+const cam=$('cam');let camStream=null;
+function toast(msg,ms=7000){const t=$('toast');t.textContent=msg;t.style.display='block';clearTimeout(toast._t);toast._t=setTimeout(()=>t.style.display='none',ms)}
+async function toggleAR(){
+ if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;cam.style.display='none';document.body.classList.remove('ar');setBtn('bAR',false);$('bAR').textContent='Kamera AR';return}
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Kamera tidak tersedia di tampilan ini. Buka file HTML lewat HTTPS (GitHub Pages, Netlify, dll.) di browser langsung.');return}
+ try{
+  camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+  cam.srcObject=camStream;await cam.play();cam.style.display='block';document.body.classList.add('ar');setBtn('bAR',true);$('bAR').textContent='Tutup kamera';
+  goal.dist=190;toast('Mode AR aktif: arahkan kamera ke meja, lalu seret / cubit untuk menempatkan PCB di atasnya.',5000);
+ }catch(err){camStream=null;toast('Kamera diblokir atau ditolak ('+(err&&err.name||'error')+'). Di pratinjau tertanam kamera biasanya dikunci: buka file HTML ini dari hosting HTTPS milikmu atau tab sendiri, lalu izinkan kamera.')}
+}
+$('bAR').onclick=toggleAR;
+
+/* ===== WebXR (opsional, Chrome Android / headset) ===== */
+let xrActive=false,xrSession=null,hitSrc=null,viewerSpace=null,refSpace=null,reticle=null,placed=false,ctrl=null;
+if(navigator.xr&&navigator.xr.isSessionSupported){navigator.xr.isSessionSupported('immersive-ar').then(ok=>{if(ok)$('bXR').style.display=''}).catch(()=>{})}
+$('bXR').onclick=async()=>{
+ try{
+  if(xrSession){await xrSession.end();return}
+  const s=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay'],domOverlay:{root:document.body}});
+  xrSession=s;xrActive=true;placed=false;renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local');await renderer.xr.setSession(s);
+  refSpace=renderer.xr.getReferenceSpace();viewerSpace=await s.requestReferenceSpace('viewer');hitSrc=await s.requestHitTestSource({space:viewerSpace});
+  root.scale.setScalar(.0045);root.visible=false;
+  reticle=new THREE.Mesh(new THREE.RingGeometry(.07,.09,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x37d0c0}));reticle.matrixAutoUpdate=false;reticle.visible=false;scene.add(reticle);
+  ctrl=renderer.xr.getController(0);scene.add(ctrl);
+  ctrl.addEventListener('select',()=>{
+   if(!placed){if(reticle.visible){root.position.setFromMatrixPosition(reticle.matrix);root.visible=true;placed=true;reticle.visible=false;toast('PCB ditempatkan. Arahkan dan ketuk komponen untuk penjelasan.',4000)}}
+   else{const m=new THREE.Matrix4().extractRotation(ctrl.matrixWorld);ray.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(m);pickRay()}
+  });
+  s.addEventListener('end',()=>{xrActive=false;xrSession=null;hitSrc=null;renderer.xr.enabled=false;root.scale.setScalar(1);root.position.set(0,0,0);root.visible=true;if(reticle){scene.remove(reticle)}if(ctrl)scene.remove(ctrl);renderer.setAnimationLoop(loop);resize()});
+ }catch(err){xrActive=false;toast('WebXR tidak bisa dimulai di perangkat/tampilan ini ('+(err&&err.name||'error')+'). Gunakan tombol Kamera AR.')}
+};
+
+/* ===== Loop ===== */
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+function loop(t,frame){
+ if(xrActive&&frame&&hitSrc&&!placed){const r=frame.getHitTestResults(hitSrc);if(r.length){const pose=r[0].getPose(refSpace);reticle.visible=true;reticle.matrix.fromArray(pose.transform.matrix)}else reticle.visible=false}
+ if(!xrActive){animateCam();applyCam()}
+ updateExplode();updateChips();
+ renderer.render(scene,camera);
+}
+renderer.setAnimationLoop(loop);
+window.__ar={st,goal,selectComp,selectNet,tween,comps};
+</script>
+</body>
+</html>
