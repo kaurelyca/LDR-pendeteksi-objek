@@ -65,7 +65,6 @@ body:not(.ar){background:radial-gradient(1200px 800px at 50% 35%,#1b2a3b,#0b1118
  </div>
  <div class="grp">
   <button class="btn" id="bAR">Kamera AR</button>
-  <button class="btn" id="bXR" style="display:none">AR 3D (WebXR)</button>
   <button class="btn" id="bReset">Reset</button>
  </div>
 </div>
@@ -467,26 +466,6 @@ async function toggleAR(){
  }catch(err){camStream=null;toast('Kamera diblokir atau ditolak ('+(err&&err.name||'error')+'). Di pratinjau tertanam kamera biasanya dikunci: buka file HTML ini dari hosting HTTPS milikmu atau tab sendiri, lalu izinkan kamera.')}
 }
 $('bAR').onclick=toggleAR;
-
-/* ===== WebXR (opsional, Chrome Android / headset) ===== */
-let xrActive=false,xrSession=null,hitSrc=null,viewerSpace=null,refSpace=null,reticle=null,placed=false,ctrl=null;
-if(navigator.xr&&navigator.xr.isSessionSupported){navigator.xr.isSessionSupported('immersive-ar').then(ok=>{if(ok)$('bXR').style.display=''}).catch(()=>{})}
-$('bXR').onclick=async()=>{
- try{
-  if(xrSession){await xrSession.end();return}
-  const s=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay'],domOverlay:{root:document.body}});
-  xrSession=s;xrActive=true;placed=false;renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local');await renderer.xr.setSession(s);
-  refSpace=renderer.xr.getReferenceSpace();viewerSpace=await s.requestReferenceSpace('viewer');hitSrc=await s.requestHitTestSource({space:viewerSpace});
-  root.scale.setScalar(.0045);root.visible=false;
-  reticle=new THREE.Mesh(new THREE.RingGeometry(.07,.09,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x37d0c0}));reticle.matrixAutoUpdate=false;reticle.visible=false;scene.add(reticle);
-  ctrl=renderer.xr.getController(0);scene.add(ctrl);
-  ctrl.addEventListener('select',()=>{
-   if(!placed){if(reticle.visible){root.position.setFromMatrixPosition(reticle.matrix);root.visible=true;placed=true;reticle.visible=false;toast('PCB ditempatkan. Arahkan dan ketuk komponen untuk penjelasan.',4000)}}
-   else{const m=new THREE.Matrix4().extractRotation(ctrl.matrixWorld);ray.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(m);pickRay()}
-  });
-  s.addEventListener('end',()=>{xrActive=false;xrSession=null;hitSrc=null;renderer.xr.enabled=false;root.scale.setScalar(1);root.position.set(0,0,0);root.visible=true;if(reticle){scene.remove(reticle)}if(ctrl)scene.remove(ctrl);renderer.setAnimationLoop(loop);resize()});
- }catch(err){xrActive=false;toast('WebXR tidak bisa dimulai di perangkat/tampilan ini ('+(err&&err.name||'error')+'). Gunakan tombol Kamera AR.')}
-};
 
 /* ===== Loop ===== */
 function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
